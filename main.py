@@ -3,6 +3,7 @@ import time
 import concurrent.futures
 import json
 import os
+import random
 from colorama import init, Fore, Style
 import urllib3
 import re
@@ -75,7 +76,6 @@ JSON_FILES = {
     "socks": "socks_proxies.json",
     "http": "http_proxies.json"
 }
-
 TXT_FILES = {
     "socks": "socks_proxies.txt",
     "http": "http_proxies.txt"
@@ -91,7 +91,6 @@ def get_real_ip():
         "https://ipinfo.io/json",
         "https://httpbin.org/ip",
     ]
-    
     for url in ip_sources:
         try:
             resp = requests.get(url, timeout=10, verify=False)
@@ -100,7 +99,7 @@ def get_real_ip():
                 ip = data.get("ip") or data.get("origin")
                 if ip:
                     return ip
-        except Exception as e:
+        except Exception:
             continue
     return None
 
@@ -110,7 +109,7 @@ def get_country(ip):
         resp = requests.get(f"https://ipapi.co/{ip}/json/", timeout=5, verify=False)
         if resp.status_code == 200:
             return resp.json().get("country_name", "Unknown")
-    except:
+    except Exception:
         pass
     return "Unknown"
 
@@ -120,7 +119,7 @@ def validate_proxy(proxy_str):
         proxy_str = proxy_str.strip()
         if not proxy_str or proxy_str.startswith('#') or proxy_str.startswith('/'):
             return None
-        
+
         # Убираем протокол если есть
         if '://' in proxy_str:
             proxy_str = proxy_str.split('://')[1]
@@ -153,18 +152,17 @@ def validate_proxy(proxy_str):
                 return None
         
         return f"{ip}:{port}"
-    except:
+    except Exception:
         return None
 
 def fetch_proxies(proxy_type):
     """Загружает прокси из всех источников"""
     proxies = set()
-    
     if proxy_type == "socks":
         sources = SOCKS_SOURCES
     else:
         sources = HTTP_SOURCES
-    
+
     for url in sources:
         try:
             headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -176,15 +174,14 @@ def fetch_proxies(proxy_type):
                     validated = validate_proxy(line)
                     if validated:
                         proxies.add(validated)
-        except Exception as e:
+        except Exception:
             pass
-    
+
     return list(proxies)
 
 def check_proxy(proxy, real_ip, proxy_type):
     """Проверяет прокси с улучшенной обработкой ошибок"""
     max_retries = 2
-    
     for attempt in range(max_retries):
         try:
             if proxy_type == "socks":
@@ -218,7 +215,7 @@ def check_proxy(proxy, real_ip, proxy_type):
                                     "type": socks_version,
                                     "protocol": proxy_type
                                 }
-                    except Exception as e:
+                    except Exception:
                         continue
             else:
                 # HTTP/HTTPS прокси
@@ -254,7 +251,7 @@ def check_proxy(proxy, real_ip, proxy_type):
                                 headers = hdr.json().get('headers', {})
                                 if 'X-Forwarded-For' not in headers and 'Via' not in headers:
                                     anonymity = "ELITE"
-                        except:
+                        except Exception:
                             pass
                         
                         return {
@@ -266,9 +263,9 @@ def check_proxy(proxy, real_ip, proxy_type):
                             "type": "http",
                             "protocol": proxy_type
                         }
-        except Exception as e:
+        except Exception:
             continue
-    
+
     return None
 
 def show_progress(current, total, working_count):
@@ -283,7 +280,6 @@ def show_progress(current, total, working_count):
 def save_to_txt(proxy_type, working, total_checked):
     """Сохраняет прокси в текстовый файл с форматированием"""
     txt_file = TXT_FILES[proxy_type]
-    
     try:
         with open(txt_file, 'w', encoding='utf-8') as f:
             # Заголовок
@@ -295,13 +291,13 @@ def save_to_txt(proxy_type, working, total_checked):
             f.write("=" * 70 + "\n\n")
             
             # Таблица прокси
-            f.write(f"{'N':<5} {'Прокси':<25} {'Страна':<15} {'Тип':<8} {'Анонимность':<12} {'Время':<8}\n")
+            f.write(f"{'N': <5} {'Прокси': <25} {'Страна': <15} {'Тип': <8} {'Анонимность': <12} {'Время': <8}\n")
             f.write("-" * 70 + "\n")
             
             for i, p in enumerate(working, 1):
                 anon = p.get('anonymity', 'UNKNOWN')
                 ptype = p.get('type', 'unknown').upper()
-                f.write(f"{i:<5} {p['proxy']:<25} {p['country']:<15} {ptype:<8} {anon:<12} {p['time']:<8}\n")
+                f.write(f"{i: <5} {p['proxy']: <25} {p['country']: <15} {ptype: <8} {anon: <12} {p['time']: <8}\n")
             
             f.write("\n" + "=" * 70 + "\n")
             f.write("  ПРОСТОЙ СПИСОК (для копирования)\n")
@@ -312,16 +308,15 @@ def save_to_txt(proxy_type, working, total_checked):
                 f.write(f"{p['proxy']}\n")
         
         return True
-    except Exception as e:
+    except Exception:
         return False
 
 def find_proxies(proxy_type):
-    """Поиск прокси с прогресс-баром"""
+    """Поиск прокси с прогресс-баром и выбором количества"""
     clear_screen()
     print(f"\n{Fore.CYAN}{'='*70}")
     print(f"{Fore.CYAN}  ПОИСК {proxy_type.upper()} ПРОКСИ")
     print(f"{'='*70}\n")
-    
     real_ip = get_real_ip()
     if not real_ip:
         print(f"{Fore.RED}[-] Нет интернета!")
@@ -329,23 +324,46 @@ def find_proxies(proxy_type):
         return
         
     print(f"{Fore.GREEN}[+] Ваш IP: {real_ip}\n")
-    
+
     sources_count = len(SOCKS_SOURCES if proxy_type == "socks" else HTTP_SOURCES)
     print(f"{Fore.CYAN}[*] Загрузка из {sources_count} источников...")
-    
+
     all_proxies = fetch_proxies(proxy_type)
     print(f"{Fore.CYAN}[*] Найдено {len(all_proxies)} уникальных прокси")
-    
+
     if len(all_proxies) == 0:
         print(f"{Fore.RED}[-] Не удалось загрузить прокси")
         input("Enter...")
         return
+
+    # === НОВАЯ ФУНКЦИЯ: ВЫБОР КОЛИЧЕСТВА ПРОКСИ ===
+    while True:
+        try:
+            limit_input = input(f"\n{Fore.YELLOW}Сколько прокси проверить? (0 или Enter = все {len(all_proxies)}): {Fore.WHITE}").strip()
+            if not limit_input or limit_input == '0':
+                check_limit = len(all_proxies)
+            else:
+                check_limit = int(limit_input)
+                if check_limit < 0:
+                    check_limit = len(all_proxies)
+            break
+        except ValueError:
+            print(f"{Fore.RED}Пожалуйста, введите корректное число.{Fore.WHITE}")
     
-    print(f"{Fore.CYAN}[*] Проверка работоспособности...\n")
-    
+    if check_limit < len(all_proxies):
+        # Перемешиваем, чтобы проверять случайные прокси, а не только первые из списка
+        random.shuffle(all_proxies)
+        all_proxies = all_proxies[:check_limit]
+        print(f"{Fore.CYAN}[*] Выбрано для проверки: {len(all_proxies)} прокси (случайные)")
+    else:
+        print(f"{Fore.CYAN}[*] Будут проверены все {len(all_proxies)} прокси")
+    # ==============================================
+
+    print(f"\n{Fore.CYAN}[*] Проверка работоспособности...\n")
+
     working = []
     total = len(all_proxies)
-    
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=40) as executor:
         futures = {executor.submit(check_proxy, p, real_ip, proxy_type): p for p in all_proxies}
         
@@ -355,31 +373,31 @@ def find_proxies(proxy_type):
                 working.append(res)
             
             show_progress(i, total, len(working))
-    
+
     print()
-    
+
     if not working:
-        print(f"\n{Fore.RED}[-] Ничего не найдено.")
+        print(f"\n{Fore.RED}[-] Ничего не найдено. ")
         input("Enter...")
         return
-    
+
     working.sort(key=lambda x: x['time'])
     json_file = JSON_FILES[proxy_type]
     txt_file = TXT_FILES[proxy_type]
-    
+
     # Сохраняем в JSON
     try:
         with open(json_file, 'w', encoding='utf-8') as f:
             json.dump(working[:100], f, indent=4, ensure_ascii=False)
     except Exception as e:
         print(f"{Fore.RED}[-] Ошибка сохранения JSON: {e}")
-    
+
     # Сохраняем в TXT
     if save_to_txt(proxy_type, working[:100], total):
         print(f"{Fore.GREEN}[+] Сохранено в {txt_file}")
     else:
         print(f"{Fore.RED}[-] Ошибка сохранения TXT")
-    
+
     print(f"\n{Fore.GREEN}{'='*70}")
     print(f"{Fore.GREEN}  [OK] УСПЕШНО!")
     print(f"{'='*70}")
@@ -392,7 +410,7 @@ def find_proxies(proxy_type):
         ptype = p.get('type', 'unknown')
         print(f"    {i}. {p['proxy']} - {p['country']} - {ptype.upper()} - {anon} - {p['time']}s")
     print(f"{'='*70}\n")
-    
+
     input("Enter...")
 
 def view_proxies(proxy_type):
@@ -400,10 +418,9 @@ def view_proxies(proxy_type):
     clear_screen()
     txt_file = TXT_FILES[proxy_type]
     json_file = JSON_FILES[proxy_type]
-    
     # Пробуем загрузить из TXT или JSON
     data = None
-    
+
     if os.path.exists(json_file):
         try:
             with open(json_file, 'r', encoding='utf-8') as f:
@@ -412,25 +429,25 @@ def view_proxies(proxy_type):
             print(f"{Fore.RED}[-] Ошибка загрузки {json_file}: {e}")
             input("Enter...")
             return
-    
+
     if not data:
         print(f"\n{Fore.RED}[-] Сначала найдите {proxy_type.upper()} прокси")
         input("Enter...")
         return
-    
+
     print(f"\n{Fore.CYAN}{'='*70}")
     print(f"{Fore.CYAN}  СПИСОК РАБОЧИХ {proxy_type.upper()} ПРОКСИ")
     print(f"{'='*70}\n")
-    
-    print(f"{Fore.YELLOW}{'N':<4} {'Прокси':<25} {'Страна':<15} {'Тип':<8} {'Анонимность':<12} {'Время':<8}")
+
+    print(f"{Fore.YELLOW}{'N': <4} {'Прокси': <25} {'Страна': <15} {'Тип': <8} {'Анонимность': <12} {'Время': <8}")
     print(f"{Fore.CYAN}{'-'*70}")
-    
+
     for i, p in enumerate(data, 1):
         color = Fore.GREEN if p.get('anonymity') == 'ELITE' else Fore.YELLOW
         icon = "[E]" if p.get('anonymity') == 'ELITE' else "[A]" if p.get('anonymity') == 'ANONYMOUS' else "[?]"
         ptype = p.get('type', 'unknown').upper()
-        print(f"{Fore.WHITE}{i:<4} {p['proxy']:<25} {p['country']:<15} {ptype:<8} {color}{icon} {p.get('anonymity', 'UNKNOWN'):<8} {p['time']:<8}")
-    
+        print(f"{Fore.WHITE}{i: <4} {p['proxy']: <25} {p['country']: <15} {ptype: <8} {color}{icon} {p.get('anonymity', 'UNKNOWN'): <8} {p['time']: <8}")
+
     print(f"\n{Fore.YELLOW}[i] Всего доступно: {len(data)}")
     print(f"{Fore.YELLOW}[i] Подробный список в файле: {txt_file}")
     input("Enter...")
